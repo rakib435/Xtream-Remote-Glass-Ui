@@ -13,27 +13,25 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Prepare source (zip or repo files)
+      - name: Inspect files & extract zip if needed
         run: |
-          set -euo pipefail
-          shopt -s nullglob
-
-          if [ ! -f "./settings.gradle" ] && [ ! -f "./settings.gradle.kts" ]; then
-            zips=(*.zip **/*.zip)
-            if [ ${#zips[@]} -gt 0 ]; then
-              echo "Extracting ${zips[0]}"
-              mkdir -p _src_extract
-              unzip -oq "${zips[0]}" -d _src_extract
-              top_items=(_src_extract/*)
-              if [ ${#top_items[@]} -eq 1 ] && [ -d "${top_items[0]}" ]; then
-                cp -rf "${top_items[0]}"/. .
-              else
-                cp -rf _src_extract/. .
+          set -e
+          ls -la
+          if [ ! -f "./app/build.gradle" ] && [ ! -f "./app/build.gradle.kts" ]; then
+            ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1 || true)
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Extracting: $ZIP_FILE"
+              unzip -oq "$ZIP_FILE" -d _extracted
+              ls -la _extracted
+              SUB_DIR=$(find _extracted -maxdepth 2 -name "app" -type d | head -n 1 || true)
+              if [ -n "$SUB_DIR" ]; then
+                PROJ_ROOT=$(dirname "$SUB_DIR")
+                cp -rf "$PROJ_ROOT"/. .
               fi
-              rm -rf _src_extract
+              rm -rf _extracted
             fi
           fi
-
+          echo "Root after prep:"
           ls -la
 
       - name: Set up JDK 17
@@ -45,28 +43,22 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Gradle 8.9 (fallback if wrapper lacks jar)
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
       - name: Build Debug APK
         run: |
-          set -euo pipefail
-          PROJECT_DIR="."
-          if [ ! -f "./app/build.gradle" ] && [ ! -f "./app/build.gradle.kts" ]; then
-            FOUND_GRADLE=$(find . -maxdepth 4 -path "*/app/build.gradle*" | head -n 1 || true)
-            if [ -n "$FOUND_GRADLE" ]; then
-              PROJECT_DIR=$(cd "$(dirname "$FOUND_GRADLE")/.." && pwd)
-            fi
+          set -e
+          if [ ! -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+            mkdir -p gradle/wrapper
+            curl -fsSL "https://raw.githubusercontent.com/gradle/gradle/v8.9.0/gradle/wrapper/gradle-wrapper.jar" -o gradle/wrapper/gradle-wrapper.jar || true
           fi
-          echo "Using project dir: $PROJECT_DIR"
-          cd "$PROJECT_DIR"
 
-          if [ -f "./gradle/wrapper/gradle-wrapper.jar" ] && [ -x "./gradlew" ]; then
+          if [ -f "./gradlew" ] && [ -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+            chmod +x ./gradlew
             ./gradlew assembleDebug --stacktrace
           else
-            gradle assembleDebug --stacktrace
+            echo "Downloading Gradle 8.9 binary directly..."
+            curl -fsSL "https://services.gradle.org/distributions/gradle-8.9-bin.zip" -o /tmp/gradle.zip
+            unzip -oq /tmp/gradle.zip -d /tmp/gradle
+            /tmp/gradle/gradle-8.9/bin/gradle assembleDebug --stacktrace
           fi
 
       - name: Upload APK artifact
