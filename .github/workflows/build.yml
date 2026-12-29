@@ -13,25 +13,28 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Extract zip if present
+      - name: Prepare source (zip or repo files)
         run: |
-          set -e
+          set -euo pipefail
           shopt -s nullglob
-          if [ ! -f "./gradlew" ]; then
+
+          if [ ! -f "./settings.gradle" ] && [ ! -f "./settings.gradle.kts" ]; then
             zips=(*.zip **/*.zip)
             if [ ${#zips[@]} -gt 0 ]; then
+              echo "Extracting ${zips[0]}"
               mkdir -p _src_extract
-              unzip -o "${zips[0]}" -d _src_extract
+              unzip -oq "${zips[0]}" -d _src_extract
               top_items=(_src_extract/*)
               if [ ${#top_items[@]} -eq 1 ] && [ -d "${top_items[0]}" ]; then
-                cp -rf "${top_items[0]}"/* .
-                cp -rf "${top_items[0]}"/.[!.]* . 2>/dev/null || true
+                cp -rf "${top_items[0]}"/. .
               else
-                cp -rf _src_extract/* .
-                cp -rf _src_extract/.[!.]* . 2>/dev/null || true
+                cp -rf _src_extract/. .
               fi
+              rm -rf _src_extract
             fi
           fi
+
+          ls -la
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -42,18 +45,29 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Install Gradle 8.9 (fallback if wrapper lacks jar)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
       - name: Build Debug APK
         run: |
-          set -e
-          GRADLEW_PATH=$(find . -maxdepth 4 -name "gradlew" | head -n 1)
-          if [ -z "$GRADLEW_PATH" ]; then
-            echo "ERROR: gradlew not found."
-            exit 1
+          set -euo pipefail
+          PROJECT_DIR="."
+          if [ ! -f "./app/build.gradle" ] && [ ! -f "./app/build.gradle.kts" ]; then
+            FOUND_GRADLE=$(find . -maxdepth 4 -path "*/app/build.gradle*" | head -n 1 || true)
+            if [ -n "$FOUND_GRADLE" ]; then
+              PROJECT_DIR=$(cd "$(dirname "$FOUND_GRADLE")/.." && pwd)
+            fi
           fi
-          PROJECT_DIR=$(dirname "$GRADLEW_PATH")
+          echo "Using project dir: $PROJECT_DIR"
           cd "$PROJECT_DIR"
-          chmod +x ./gradlew
-          ./gradlew assembleDebug --stacktrace
+
+          if [ -f "./gradle/wrapper/gradle-wrapper.jar" ] && [ -x "./gradlew" ]; then
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
