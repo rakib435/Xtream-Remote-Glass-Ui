@@ -13,24 +13,48 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Extract zip if present
+        run: |
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -gt 0 ]; then
+            mkdir -p extracted_src
+            unzip -o "${zips[0]}" -d extracted_src
+            # যদি জিপের ভেতরে আরেকটি ফোল্ডার থাকে, সেটি সমান করে আনা
+            top_dirs=(extracted_src/*)
+            if [ ${#top_dirs[@]} -eq 1 ] && [ -d "${top_dirs[0]}" ]; then
+              cp -rn "${top_dirs[0]}"/* .
+            else
+              cp -rn extracted_src/* .
+            fi
+          fi
+
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Locate project & build Debug APK
+        run: |
+          GRADLEW_PATH=$(find . -maxdepth 4 -name "gradlew" | head -n 1)
+          if [ -z "$GRADLEW_PATH" ]; then
+            echo "ERROR: gradlew not found in zip/repo."
+            ls -la
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$GRADLEW_PATH")
+          echo "Building in: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: Xtreme-Tiger-Remote-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: "**/build/outputs/apk/debug/*.apk"
