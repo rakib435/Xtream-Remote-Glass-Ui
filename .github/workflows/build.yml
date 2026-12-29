@@ -13,20 +13,15 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Prepare source from zip or folder
+      - name: Extract zip if present
         run: |
           set -e
           shopt -s nullglob
-
-          # যদি রুটে gradlew না থাকে, তবে যেকোনো .zip ফাইল খুঁজে বের করে আনজিপ করা
           if [ ! -f "./gradlew" ]; then
             zips=(*.zip **/*.zip)
             if [ ${#zips[@]} -gt 0 ]; then
-              echo "Found zip: ${zips[0]}"
               mkdir -p _src_extract
               unzip -o "${zips[0]}" -d _src_extract
-
-              # ভেতরে সিঙ্গেল রুট ফোল্ডার থাকলে সেটা সমান করা
               top_items=(_src_extract/*)
               if [ ${#top_items[@]} -eq 1 ] && [ -d "${top_items[0]}" ]; then
                 cp -rf "${top_items[0]}"/* .
@@ -37,24 +32,6 @@ jobs:
               fi
             fi
           fi
-
-          # প্রজেক্ট রুট (যেখানে gradlew বা settings.gradle আছে) খুঁজে বের করা
-          GRADLEW_PATH=$(find . -maxdepth 5 -name "gradlew" ! -path "./_src_extract/*" | head -n 1 || true)
-          if [ -n "$GRADLEW_PATH" ]; then
-            echo "PROJECT_DIR=$(dirname "$GRADLEW_PATH")" >> "$GITHUB_ENV"
-            echo "HAS_GRADLEW=true" >> "$GITHUB_ENV"
-          else
-            SETTINGS_PATH=$(find . -maxdepth 5 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) ! -path "./_src_extract/*" | head -n 1 || true)
-            if [ -n "$SETTINGS_PATH" ]; then
-              echo "PROJECT_DIR=$(dirname "$SETTINGS_PATH")" >> "$GITHUB_ENV"
-            else
-              echo "PROJECT_DIR=." >> "$GITHUB_ENV"
-            fi
-            echo "HAS_GRADLEW=false" >> "$GITHUB_ENV"
-          fi
-
-          echo "Detected structure:"
-          ls -la "${PROJECT_DIR:-.}"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -68,22 +45,15 @@ jobs:
       - name: Build Debug APK
         run: |
           set -e
-          cd "$PROJECT_DIR"
-          echo "Building inside: $(pwd)"
-
-          if [ "$HAS_GRADLEW" = "true" ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --stacktrace
-          else
-            echo "gradlew missing; checking for system gradle..."
-            if command -v gradle >/dev/null 2>&1; then
-              gradle assembleDebug --stacktrace
-            else
-              echo "ERROR: No gradlew found inside the uploaded zip/repo."
-              find . -maxdepth 3
-              exit 1
-            fi
+          GRADLEW_PATH=$(find . -maxdepth 4 -name "gradlew" | head -n 1)
+          if [ -z "$GRADLEW_PATH" ]; then
+            echo "ERROR: gradlew not found."
+            exit 1
           fi
+          PROJECT_DIR=$(dirname "$GRADLEW_PATH")
+          cd "$PROJECT_DIR"
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
