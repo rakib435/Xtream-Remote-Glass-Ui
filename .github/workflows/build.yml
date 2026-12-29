@@ -36,24 +36,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          cmdline-tools-version: '16.0'
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
-
-      - name: Accept Android SDK licenses
+      - name: Configure Android SDK & Licenses
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: |
           set -e
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          mkdir -p "$SDK_ROOT/licenses"
-          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          yes | "$SDK_ROOT/cmdline-tools/16.0/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          SDK_BIN="/usr/local/lib/android/sdk/cmdline-tools/latest/bin"
+          mkdir -p "$ANDROID_HOME/licenses"
+          yes | "$SDK_BIN/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
+          "$SDK_BIN/sdkmanager" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Build Debug APK
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: |
           set -e
           if [ ! -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
